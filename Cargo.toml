@@ -1,0 +1,36 @@
+[package]
+name = "patchpouch"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Lightweight, safe code hand-off for people who do not use git"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/thisisforlearn/patchpouch"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+dialoguer = "0.11"
+ignore = "0.4"
+indicatif = "0.17"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shell-words = "1"
+similar = "2"
+tempfile = "3"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

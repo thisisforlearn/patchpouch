@@ -1,0 +1,18 @@
+#!/bin/sh
+# SlopShield pre-commit hook (added by `slopshield.py install`).
+# Bypass once with: SLOPSHIELD_SKIP_HOOK=1 git commit ...
+if [ "${SLOPSHIELD_SKIP_HOOK:-}" = "1" ]; then
+  exit 0
+fi
+PY=""
+for cand in python3 python py; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" --version >/dev/null 2>&1; then
+    PY="$cand"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "pre-commit: no working Python interpreter found" >&2
+  exit 1
+fi
+exec "$PY" tools/slopshield.py check --quiet

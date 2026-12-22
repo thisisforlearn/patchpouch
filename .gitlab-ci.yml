@@ -1,0 +1,23 @@
+# --- slopshield vendored engine (added by `slopshield.py install`) ---
+slopshield:check:
+  stage: test
+  image: python:3.12.16-bookworm
+  timeout: 30m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - python3 -m pip install --no-cache-dir "ruff==0.15.16" "pytest==8.3.2"
+    - python3 tools/slopshield.py check
+
+# --- Rust build + tests ---
+rust:test:
+  stage: test
+  image: rust:1
+  script:
+    - rustup component add rustfmt clippy
+    - cargo fmt --check
+    - cargo clippy --all-targets -- -D warnings
+    - cargo test
+    - cargo build --release

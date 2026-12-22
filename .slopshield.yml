@@ -1,0 +1,8 @@
+# SlopShield gate configuration.
+# `tools/` is the vendored SlopShield engine itself (installed by
+# `slopshield.py install`); it is not PatchPouch source and must not be
+# reformatted or rewritten.
+version: 1
+project_name: PatchPouch
+ignore_paths:
+  - tools/
