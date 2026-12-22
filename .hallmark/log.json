@@ -1,0 +1,28 @@
+[
+ {
+  "shape": "Poster field",
+  "theme": "Grid",
+  "axes": "light/grotesk-sans/cool",
+  "hero": "Poster, field-held installer",
+  "nav": "wordmark and links",
+  "footer": "mast",
+  "imagery": "none",
+  "photos": [],
+  "entry": "docs/index.html",
+  "sections": [
+   "hero-install",
+   "roles",
+   "send-changes",
+   "developer",
+   "footer"
+  ],
+  "signature": "the live installer control in the ultramarine field",
+  "fingerprint": "poster-field hero / hairline step rows / red developer field / mast footer",
+  "waived": [],
+  "prompt": "a friendly install guide page for a code sharing tool, for non developers on Windows macOS and Linux, one copy paste command per system",
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "page",
+  "date": "2026-12-22"
+ }
+]
