@@ -1,0 +1,31 @@
+name: Nightly
+
+on:
+  schedule:
+    # Daily at 03:17 UTC.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    name: nightly metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Compute nightly tag
+        id: meta
+        shell: bash
+        run: echo "tag=nightly-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+  nightly:
+    name: nightly release
+    needs: meta
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.meta.outputs.tag }}
+      label: ${{ needs.meta.outputs.tag }}
+      prerelease: true

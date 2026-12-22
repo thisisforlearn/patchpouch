@@ -1,0 +1,156 @@
+name: Release
+
+# Stable releases: push a vX.Y.Z tag.
+# Nightly releases: called by nightly.yml (daily schedule / manual).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      label:
+        required: true
+        type: string
+      prerelease:
+        required: true
+        type: boolean
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      label: ${{ steps.meta.outputs.label }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Compute release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "label=${{ inputs.label }}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=${{ inputs.prerelease }}" >> "$GITHUB_OUTPUT"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "label=${TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          LABEL: ${{ steps.meta.outputs.label }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$PRERELEASE" = "true" ]; then
+              # Refresh today's nightly instead of failing on a re-run.
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            else
+              echo "Release $TAG already exists; assets will be replaced."
+              exit 0
+            fi
+          fi
+          ARGS=(--repo "$GITHUB_REPOSITORY" --title "PatchPouch $TAG" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease --target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" "${ARGS[@]}"
+
+  build:
+    name: build (${{ matrix.asset_os }}-${{ matrix.label }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            asset_os: linux
+            asset_arch: x86_64
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            asset_os: linux
+            asset_arch: arm64
+          - os: windows-latest
+            label: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            asset_os: windows
+            asset_arch: x86_64
+          - os: windows-11-arm
+            label: windows-arm64
+            target: aarch64-pc-windows-msvc
+            asset_os: windows
+            asset_arch: arm64
+          - os: macos-latest
+            label: macos-arm64
+            target: aarch64-apple-darwin
+            asset_os: macos
+            asset_arch: arm64
+          - os: macos-latest
+            label: macos-x86_64
+            target: x86_64-apple-darwin
+            asset_os: macos
+            asset_arch: x86_64
+    steps:
+      # Pinned by full commit SHA (v7.0.1).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Add Rust target
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+      - name: Build optimized binary
+        shell: bash
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+      - name: Package and upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ matrix.asset_os }}" = "windows" ]; then
+            BIN="target/${{ matrix.target }}/release/patchpouch.exe"
+          else
+            BIN="target/${{ matrix.target }}/release/patchpouch"
+          fi
+          python3 scripts/package_release.py pack \
+            --binary "$BIN" \
+            --label "${{ needs.prepare.outputs.label }}" \
+            --os "${{ matrix.asset_os }}" \
+            --arch "${{ matrix.asset_arch }}" \
+            --out-dir dist
+          gh release upload "${{ needs.prepare.outputs.tag }}" dist/* \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+  checksums:
+    name: checksums
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned by full commit SHA (v7.0.1).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download assets, write SHA256SUMS, upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ needs.prepare.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --pattern "patchpouch-*" --dir dist
+          python3 scripts/package_release.py checksums dist
+          gh release upload "${{ needs.prepare.outputs.tag }}" dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --clobber

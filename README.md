@@ -48,15 +48,55 @@ can do a real three-way merge instead of blindly copying files.
 
 ## Install
 
-Requires Rust 1.80 or newer.
+No developer tools and no Rust needed — these one-liners use only what your
+operating system already ships (PowerShell on Windows, curl + tar on
+Linux/macOS). They download the latest stable release, verify its checksum
+against the release's SHA256SUMS, install it, and put it on your PATH.
+
+**Windows 11 / 10** (PowerShell):
+
+```powershell
+winget install --id Vaibhav.PatchPouch
+```
+
+or, without winget:
+
+```powershell
+irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.ps1 | iex
+```
+
+**Linux and macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh
+```
+
+**Nightly builds** (newest code, may be buggy) — a fresh nightly is published
+every day:
+
+```powershell
+# Windows
+$env:PATCHPOUCH_CHANNEL = "nightly"; irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.ps1 | iex
+```
+
+```bash
+# Linux / macOS
+PATCHPOUCH_CHANNEL=nightly curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh
+```
+
+To pin an exact version instead of a channel, set `PATCHPOUCH_TAG` (for
+example `v0.1.0`) before running the same one-liner. Releases are built for
+Windows (x86_64, arm64), Linux (x86_64, arm64) and macOS (x86_64, arm64) by
+the GitHub and GitLab release pipelines.
+
+Building from source still works if you have Rust 1.80 or newer:
 
 ```bash
 cargo install --path .        # or: cargo build --release
 ```
 
 The binary is `target/release/patchpouch` (`patchpouch.exe` on Windows).
-There is no runtime to install: it is one executable. CI builds release
-binaries for Windows, macOS and Linux; use those if you do not have Rust.
+There is no runtime to install: it is one executable.
 
 ## Quick start
 
