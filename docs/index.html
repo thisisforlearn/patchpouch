@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatchPouch — share code without git</title>
+<meta name="description" content="PatchPouch lets anyone edit a project and send the changes back as one small zip. No git, no GitHub account, no developer tools needed.">
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --ink: #17233b; --muted: #5b6b8c;
+    --accent: #6d28d9; --accent2: #2563eb; --code-bg: #0f172a; --code-ink: #e2e8f0;
+    --border: #e2e8f0; --ok: #16a34a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --card: #131d33; --ink: #e8eefc; --muted: #9db0d4;
+      --border: #26355a; --code-bg: #070d1a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.55;
+  }
+  a { color: var(--accent2); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px 64px; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 18px 0; gap: 12px; flex-wrap: wrap;
+  }
+  .logo { font-weight: 800; font-size: 1.15rem; }
+  .logo span { color: var(--accent); }
+  nav a { margin-left: 16px; text-decoration: none; font-weight: 600; }
+  .hero {
+    text-align: center; padding: 40px 16px 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff; border-radius: 24px; margin-top: 8px;
+  }
+  .hero h1 { font-size: 2.6rem; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .hero p { font-size: 1.15rem; margin: 0 auto 20px; max-width: 640px; opacity: .95; }
+  .detected {
+    display: inline-block; background: rgba(255,255,255,.18); border-radius: 999px;
+    padding: 6px 14px; font-weight: 700; margin-bottom: 18px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+    padding: 22px; margin-top: 22px; box-shadow: 0 6px 24px rgba(15,23,42,.06);
+  }
+  .card h2 { margin-top: 0; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tab, .chan {
+    border: 1px solid var(--border); background: transparent; color: var(--ink);
+    border-radius: 999px; padding: 8px 16px; font-weight: 700; cursor: pointer; font-size: .95rem;
+  }
+  .tab.active, .chan.active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  .cmdbox { position: relative; }
+  pre {
+    background: var(--code-bg); color: var(--code-ink); border-radius: 12px;
+    padding: 16px 52px 16px 16px; overflow-x: auto; font-size: .92rem; margin: 0;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .copybtn {
+    position: absolute; top: 8px; right: 8px; border: 0; border-radius: 8px;
+    background: var(--accent); color: #fff; font-weight: 700; padding: 8px 12px; cursor: pointer;
+  }
+  .copybtn.copied { background: var(--ok); }
+  .hint { color: var(--muted); font-size: .92rem; margin-top: 10px; }
+  .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 700px) { .roles { grid-template-columns: 1fr; } .hero h1 { font-size: 2rem; } }
+  .role { cursor: pointer; transition: transform .12s ease; text-align: left; width: 100%; font: inherit; color: var(--ink); }
+  .role:hover { transform: translateY(-2px); }
+  .role .big { font-size: 1.7rem; }
+  .steps { display: grid; gap: 12px; margin-top: 14px; }
+  .step {
+    border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; cursor: pointer;
+    background: var(--card);
+  }
+  .step.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+  .step.done { opacity: .75; }
+  .step .n {
+    display: inline-flex; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent); color: #fff; align-items: center; justify-content: center;
+    font-weight: 800; margin-right: 8px; font-size: .85rem; vertical-align: middle;
+  }
+  .step.done .n { background: var(--ok); }
+  .step p { margin: 6px 0 0 34px; color: var(--muted); }
+  .step .cmdbox { margin: 10px 0 0 34px; }
+  code.inline { background: var(--code-bg); color: var(--code-ink); padding: 2px 7px; border-radius: 6px; font-size: .88em; }
+  footer { text-align: center; color: var(--muted); margin-top: 40px; font-size: .92rem; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">📦 Patch<span>Pouch</span></div>
+    <nav>
+      <a href="#install">Install</a>
+      <a href="#send-changes">Send changes</a>
+      <a href="#developer">Developer</a>
+      <a href="https://github.com/thisisforlearn/patchpouch">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="detected" id="detected">👋 Welcome!</div>
+    <h1>Share code without git</h1>
+    <p>Not a developer? Edit the project like any normal folder, then send your
+       changes back as one small zip. The developer merges them safely — with a
+       backup and an undo button.</p>
+    <p style="margin-bottom:28px">No accounts. No git. No developer tools. 🎉</p>
+  </section>
+
+  <section class="card" id="install">
+    <h2>Install it — one copy-paste, done</h2>
+    <p>Pick your system (we already guessed for you), pick a channel, copy, paste, press Enter.</p>
+    <div class="tabs" role="tablist" aria-label="Operating system">
+      <button class="tab" data-os="windows" type="button">🪟 Windows</button>
+      <button class="tab" data-os="macos" type="button">🍎 macOS</button>
+      <button class="tab" data-os="linux" type="button">🐧 Linux</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Channel">
+      <button class="chan active" data-channel="stable" type="button">Stable (recommended)</button>
+      <button class="chan" data-channel="nightly" type="button">Nightly (newest, may be buggy)</button>
+    </div>
+    <div class="cmdbox">
+      <pre id="installCmd"></pre>
+      <button class="copybtn" type="button" data-copy="installCmd">Copy</button>
+    </div>
+    <div class="cmdbox" id="wingetBox" style="margin-top:12px">
+      <pre id="wingetCmd">winget install --id Vaibhav.PatchPouch</pre>
+      <button class="copybtn" type="button" data-copy="wingetCmd">Copy</button>
+    </div>
+    <p class="hint" id="installHint"></p>
+  </section>
+
+  <section class="roles" style="margin-top:22px">
+    <button class="role card" type="button" data-goto="send-changes">
+      <div class="big">✏️</div>
+      <h2>I want to send my changes</h2>
+      <p>I edit files, I don't do git. Show me the 4 easy steps.</p>
+    </button>
+    <button class="role card" type="button" data-goto="developer">
+      <div class="big">🧑‍💻</div>
+      <h2>I'm the developer</h2>
+      <p>I share the project and merge changes back safely. Show me how.</p>
+    </button>
+  </section>
+
+  <section class="card" id="send-changes">
+    <h2>✏️ Sending your changes (the non-developer way)</h2>
+    <p>Tap a step to mark it done as you go. You only ever run one command.</p>
+    <div class="steps">
+      <div class="step">
+        <span class="n">1</span><strong>Install PatchPouch</strong> with the one-liner above.
+        <p>That's the only setup, ever. Nothing else to install.</p>
+      </div>
+      <div class="step">
+        <span class="n">2</span><strong>Unzip the share file</strong> the developer sent you.
+        <p>You'll see a normal folder with your project inside. Edit files like always — double-click, type, save. Done.</p>
+      </div>
+      <div class="step">
+        <span class="n">3</span><strong>Run one command</strong> in that folder:
+        <div class="cmdbox">
+          <pre id="cmdPack">patchpouch</pre>
+          <button class="copybtn" type="button" data-copy="cmdPack">Copy</button>
+        </div>
+        <p>Just typing <code class="inline">patchpouch</code> opens a friendly menu. Or go straight to packing:</p>
+        <div class="cmdbox">
+          <pre id="cmdPack2">patchpouch pack</pre>
+          <button class="copybtn" type="button" data-copy="cmdPack2">Copy</button>
+        </div>
+        <p>It asks your name and an optional message, then makes one small zip like
+           <code class="inline">my-project-patch-20261222-120000-ab12cd34.patchpouch.zip</code>.
+           Only the files you actually changed are inside, so it's tiny.</p>
+      </div>
+      <div class="step">
+        <span class="n">4</span><strong>Send that zip back</strong> to the developer — email, chat, USB stick, carrier pigeon. 🐦
+        <p>Don't unzip it or rename it. The developer's tool reads it directly.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="developer">
+    <h2>🧑‍💻 Developer side (merge without breaking anything)</h2>
+    <p>Tap a step to mark it done. Nothing is ever written before you've seen the plan.</p>
+    <div class="steps">
+      <div class="step">
+        <span class="n">1</span><strong>Share the project once</strong> (right in your project folder):
+        <div class="cmdbox">
+          <pre id="cmdSnap">patchpouch snapshot</pre>
+          <button class="copybtn" type="button" data-copy="cmdSnap">Copy</button>
+        </div>
+        <p>This makes one zip with the whole project plus a baseline, so the other
+           person can later send back only their changes.</p>
+      </div>
+      <div class="step">
+        <span class="n">2</span><strong>Check the package before touching anything</strong> — a safe dry run:
+        <div class="cmdbox">
+          <pre id="cmdCheck">patchpouch check the-package.patchpouch.zip --into .</pre>
+          <button class="copybtn" type="button" data-copy="cmdCheck">Copy</button>
+        </div>
+        <p>See which files would be added, changed, merged or conflict. Exit code 2 means “there are conflicts”.</p>
+      </div>
+      <div class="step">
+        <span class="n">3</span><strong>Merge it for real:</strong>
+        <div class="cmdbox">
+          <pre id="cmdMerge">patchpouch merge the-package.patchpouch.zip --into .</pre>
+          <button class="copybtn" type="button" data-copy="cmdMerge">Copy</button>
+        </div>
+        <p>Clean changes 3-way merge automatically. If anything conflicts, by default
+           <em>nothing</em> is changed. Use <code class="inline">--on-conflict review</code> to apply the safe
+           files and save conflict copies for you to look at.</p>
+      </div>
+      <div class="step">
+        <span class="n">4</span><strong>Changed your mind? Undo:</strong>
+        <div class="cmdbox">
+          <pre id="cmdUndo">patchpouch undo</pre>
+          <button class="copybtn" type="button" data-copy="cmdUndo">Copy</button>
+        </div>
+        <p>Every merge is backed up first. Undo restores the project exactly — and refuses
+           if you edited a merged file afterwards, so your work is never silently thrown away.</p>
+      </div>
+    </div>
+    <p class="hint">More: <a href="https://github.com/thisisforlearn/patchpouch/blob/main/README-DEV.md">developer README</a> ·
+       <a href="https://github.com/thisisforlearn/patchpouch/blob/main/docs/DESIGN.md">design &amp; safety model</a></p>
+  </section>
+
+  <footer>
+    Made by <strong>Vaibhav</strong> · GPL-3.0 · 
+    <a href="https://github.com/thisisforlearn/patchpouch">github.com/thisisforlearn/patchpouch</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var COMMANDS = {
+    windows: {
+      stable: "irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.ps1 | iex",
+      nightly: "$env:PATCHPOUCH_CHANNEL = \"nightly\"; irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.ps1 | iex"
+    },
+    macos: {
+      stable: "curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh",
+      nightly: "PATCHPOUCH_CHANNEL=nightly curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh"
+    },
+    linux: {
+      stable: "curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh",
+      nightly: "PATCHPOUCH_CHANNEL=nightly curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh"
+    }
+  };
+  var HINTS = {
+    windows: "Open PowerShell (press Windows key, type PowerShell, Enter), paste, press Enter. Then open a new terminal and type: patchpouch",
+    macos: "Open Terminal (Cmd+Space, type Terminal, Enter), paste, press Enter. Then type: patchpouch",
+    linux: "Open a terminal (Ctrl+Alt+T on many distros), paste, press Enter. Then type: patchpouch"
+  };
+
+  var state = { os: "windows", channel: "stable" };
+
+  function detectOS() {
+    var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "";
+    ua = String(ua).toLowerCase();
+    if (ua.indexOf("win") >= 0) return "windows";
+    if (ua.indexOf("mac") >= 0) return "macos";
+    return "linux";
+  }
+
+  function render() {
+    document.querySelectorAll(".tab").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-os") === state.os);
+    });
+    document.querySelectorAll(".chan").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-channel") === state.channel);
+    });
+    document.getElementById("installCmd").textContent = COMMANDS[state.os][state.channel];
+    document.getElementById("installHint").textContent = HINTS[state.os];
+    document.getElementById("wingetBox").classList.toggle("hidden", state.os !== "windows");
+  }
+
+  state.os = detectOS();
+  var names = { windows: "Windows", macos: "macOS", linux: "Linux" };
+  document.getElementById("detected").textContent = "👋 We think you're on " + names[state.os] + " — here's your installer:";
+  render();
+
+  document.querySelectorAll(".tab").forEach(function (b) {
+    b.addEventListener("click", function () { state.os = b.getAttribute("data-os"); render(); });
+  });
+  document.querySelectorAll(".chan").forEach(function (b) {
+    b.addEventListener("click", function () { state.channel = b.getAttribute("data-channel"); render(); });
+  });
+
+  document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var text = document.getElementById(btn.getAttribute("data-copy")).textContent.trim();
+      function done() {
+        var old = btn.textContent;
+        btn.textContent = "Copied!"; btn.classList.add("copied");
+        setTimeout(function () { btn.textContent = old; btn.classList.remove("copied"); }, 1600);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+      } else { fallback(); }
+      function fallback() {
+        var ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta); done();
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-goto]").forEach(function (el) {
+    el.addEventListener("click", function () {
+      document.getElementById(el.getAttribute("data-goto")).scrollIntoView({ behavior: "smooth" });
+    });
+  });
+
+  document.querySelectorAll(".step").forEach(function (step) {
+    step.addEventListener("click", function () {
+      var steps = Array.prototype.slice.call(step.parentElement.children);
+      var idx = steps.indexOf(step);
+      steps.slice(0, idx + 1).forEach(function (s) { s.classList.add("done"); });
+      steps.slice(idx + 1).forEach(function (s) { s.classList.remove("done"); });
+      steps.forEach(function (s) { s.classList.remove("active"); });
+      step.classList.add("active");
+    });
+  });
+})();
+</script>
+</body>
+</html>
