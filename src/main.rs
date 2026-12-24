@@ -9,8 +9,10 @@ use patchpouch::merge::{self, ConflictMode, MergeOptions};
 use patchpouch::model::Role;
 use patchpouch::pack::{self, PackOptions, SnapshotOptions};
 use patchpouch::project::{self, InitOptions};
+use patchpouch::rebase::{self, RebaseMode, RebaseOptions};
 use patchpouch::scan::{ScanOptions, DEFAULT_MAX_FILE_SIZE};
 use patchpouch::store::Store;
+use patchpouch::update::{self, Channel, UpdateOptions};
 use patchpouch::util::human_bytes;
 use patchpouch::wizard;
 
@@ -143,6 +145,42 @@ enum Commands {
         /// Only remove blobs older than this many days
         #[arg(long, default_value_t = 180)]
         days: u64,
+    },
+    /// Update PatchPouch itself to the newest stable or nightly release
+    Update {
+        /// Update to the newest stable release
+        #[arg(long, conflicts_with = "nightly")]
+        stable: bool,
+        /// Update to the newest nightly release
+        #[arg(long)]
+        nightly: bool,
+        /// Only report what is available; do not install it
+        #[arg(long)]
+        check: bool,
+    },
+    /// Bring this already-edited copy up to date from a new share zip
+    Rebase {
+        /// The new share zip from the developer
+        share: PathBuf,
+        /// Folder to update (default: current folder)
+        #[arg(long, default_value = ".")]
+        into: PathBuf,
+        /// merge: keep my edits and take dev changes too (default)
+        /// replace: start from the new share, then restore my edits on top
+        #[arg(long, value_parser = ["merge", "replace"], default_value = "merge")]
+        mode: String,
+        /// What to do on conflicts: abort, skip or review (default: review)
+        #[arg(long, default_value = "review")]
+        on_conflict: ConflictMode,
+        /// Apply without asking
+        #[arg(long)]
+        yes: bool,
+        /// Only show what would happen
+        #[arg(long)]
+        dry_run: bool,
+        /// Allow a share from a different project id
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -502,6 +540,59 @@ fn run(cli: Cli) -> Result<i32> {
             let (journals, backups) = project::prune_history(&root, days, 5)?;
             println!("Removed {journals} old journal(s) and {backups} backup folder(s).");
             Ok(0)
+        }
+        Commands::Update {
+            stable,
+            nightly,
+            check,
+        } => {
+            let channel = if nightly {
+                Some(Channel::Nightly)
+            } else if stable {
+                Some(Channel::Stable)
+            } else {
+                None
+            };
+            let report = update::run_update(&UpdateOptions {
+                channel,
+                check_only: check,
+            })?;
+            if check && !report.already_current {
+                println!(
+                    "Update available: {} ({} channel). Run 'patchpouch update --{}' to install it.",
+                    report.tag,
+                    report.channel.label(),
+                    report.channel.label()
+                );
+            }
+            Ok(0)
+        }
+        Commands::Rebase {
+            share,
+            into,
+            mode,
+            on_conflict,
+            yes,
+            dry_run,
+            force,
+        } => {
+            let mode = mode.parse::<RebaseMode>().map_err(anyhow::Error::msg)?;
+            let report = rebase::rebase(&RebaseOptions {
+                share,
+                into,
+                mode,
+                on_conflict,
+                yes,
+                dry_run,
+                force,
+                no_progress,
+                ..Default::default()
+            })?;
+            if report.aborted {
+                Ok(2)
+            } else {
+                Ok(0)
+            }
         }
     }
 }

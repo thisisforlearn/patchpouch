@@ -168,6 +168,8 @@ patchpouch undo my-project
 | `info <pkg>` | Show what a package contains, without applying |
 | `undo <dir>` | Undo the last merge |
 | `gc <dir>` | Remove old unreferenced stored versions |
+| `update [--stable\|--nightly] [--check]` | Update PatchPouch itself (experimental, nightly branch) |
+| `rebase <share.zip> [--mode merge\|replace] [--into <dir>]` | Bring an edited copy up to date from a new share (experimental) |
 
 Useful flags:
 
@@ -187,6 +189,40 @@ patchpouch merge pkg.zip --into . --max-file-size 100M --max-total-size 256M
 interpreted. On Windows, `.cmd`/`.bat` tools need a shell, for example
 `--test "cmd /C npm test"`. If the command exits non-zero, every change is
 rolled back.
+
+### Updating PatchPouch itself (experimental)
+
+```bash
+patchpouch update --check     # ask which channel, then only report
+patchpouch update --stable    # newest stable release from GitHub
+patchpouch update --nightly   # newest nightly release from GitHub
+```
+
+With no flag it asks which channel (interactive terminals only). The download
+uses `curl` (bundled with Windows 11, macOS and most Linux), is verified
+against the release `SHA256SUMS`, the new binary must answer `--version`
+before it may replace the current one, and a release with no checksums file
+is refused.
+
+### Rebasing onto a new share (experimental)
+
+For a contributor who already edited their copy when the developer sends a
+new share zip:
+
+```bash
+patchpouch rebase new-share.zip --into .
+patchpouch rebase new-share.zip --into . --mode replace
+patchpouch rebase new-share.zip --dry-run
+```
+
+The developer's changes since your starting baseline are applied on top of
+your current files (files only you changed stay yours; files both sides
+changed become conflicts with review copies). `--mode replace` starts from
+the new share and then puts your edits back on top. Either way your baseline
+is switched to the new share afterwards (the old baseline is backed up under
+`.patchpouch/backups/`), so your next `pack` diffs against the new starting
+point. Undo works through the normal merge journals (in replace mode, undo
+twice to fully revert).
 
 Exit codes: `0` success, `1` error, `2` merge aborted because of conflicts
 (`check` and `merge`).

@@ -715,3 +715,177 @@ fn prune_history_cannot_be_tricked_into_deleting_outside_backups() {
     assert!(crafted.is_file(), "crafted journal must be left alone");
     assert_eq!(read(&victim, "keep.txt"), "precious\n");
 }
+
+fn snapshot_zip(root: &Path, out: &Path) {
+    patchpouch::pack::snapshot(&patchpouch::pack::SnapshotOptions {
+        root: root.to_path_buf(),
+        out: Some(out.to_path_buf()),
+        no_progress: true,
+        ..Default::default()
+    })
+    .unwrap();
+}
+
+fn rebase_options(
+    share: &Path,
+    into: &Path,
+    mode: patchpouch::rebase::RebaseMode,
+) -> patchpouch::rebase::RebaseOptions {
+    patchpouch::rebase::RebaseOptions {
+        share: share.to_path_buf(),
+        into: into.to_path_buf(),
+        mode,
+        on_conflict: ConflictMode::Review,
+        yes: true,
+        dry_run: false,
+        force: false,
+        scan: ScanOptions::default(),
+        no_progress: true,
+        max_file_size: patchpouch::scan::DEFAULT_MAX_FILE_SIZE,
+    }
+}
+
+/// Dev project at v1, a contributor copy with edits, then dev moves to v2
+/// and snapshots again. Returns (tmp, contributor, share_v2).
+fn rebase_scenario(tmp: &tempfile::TempDir) -> (PathBuf, PathBuf) {
+    let dev = tmp.path().join("dev");
+    fs::create_dir_all(&dev).unwrap();
+    write(&dev, "keep.txt", "keep\n");
+    write(&dev, "mine.txt", "base mine\n");
+    write(&dev, "both.txt", "base both\nline2\n");
+    write(&dev, "devonly.txt", "base devonly\n");
+    write(&dev, "gone.txt", "gone base\n");
+    init(&dev);
+
+    let contributor = tmp.path().join("contributor");
+    copy_project(&dev, &contributor);
+    write(&contributor, "mine.txt", "my edit\n");
+    write(&contributor, "both.txt", "my both\nline2\n");
+    write(&contributor, "mynew.txt", "mine new\n");
+
+    // The developer moves on and shares again.
+    write(&dev, "both.txt", "dev both\nline2\n");
+    write(&dev, "devonly.txt", "dev updated\n");
+    write(&dev, "devnew.txt", "from dev\n");
+    fs::remove_file(dev.join("gone.txt")).unwrap();
+    let share_v2 = tmp.path().join("share-v2.zip");
+    snapshot_zip(&dev, &share_v2);
+    (contributor, share_v2)
+}
+
+#[test]
+fn rebase_merge_mode_keeps_contributor_edits_and_takes_dev_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (contributor, share_v2) = rebase_scenario(&tmp);
+
+    let report = patchpouch::rebase::rebase(&rebase_options(
+        &share_v2,
+        &contributor,
+        patchpouch::rebase::RebaseMode::Merge,
+    ))
+    .unwrap();
+
+    assert!(report.baseline_updated);
+    assert_eq!(report.conflicts, 1, "both.txt changed on both sides");
+    assert_eq!(read(&contributor, "mine.txt"), "my edit\n");
+    assert_eq!(read(&contributor, "mynew.txt"), "mine new\n");
+    assert_eq!(read(&contributor, "devonly.txt"), "dev updated\n");
+    assert_eq!(read(&contributor, "devnew.txt"), "from dev\n");
+    assert!(!exists(&contributor, "gone.txt"));
+    // The clashing file keeps the contributor version, with copies saved.
+    assert_eq!(read(&contributor, "both.txt"), "my both\nline2\n");
+    let review = report.review_dir.expect("conflict copies");
+    assert!(review.join("both.txt.ours").is_file());
+    assert!(review.join("both.txt.theirs").is_file());
+
+    // Afterwards, status shows only the contributor's own remaining edits
+    // against the new baseline.
+    let status = patchpouch::project::status(
+        &contributor,
+        &patchpouch::scan::ScanOptions::default(),
+        None,
+    )
+    .unwrap();
+    let mut paths: Vec<&str> = status.changes.iter().map(|c| c.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, vec!["both.txt", "mine.txt", "mynew.txt"]);
+}
+
+#[test]
+fn rebase_dry_run_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (contributor, share_v2) = rebase_scenario(&tmp);
+    let baseline_before =
+        fs::read_to_string(contributor.join(".patchpouch/baseline.json")).unwrap();
+
+    let mut opts = rebase_options(
+        &share_v2,
+        &contributor,
+        patchpouch::rebase::RebaseMode::Merge,
+    );
+    opts.dry_run = true;
+    let report = patchpouch::rebase::rebase(&opts).unwrap();
+
+    assert!(report.dry_run);
+    assert!(!report.baseline_updated);
+    assert_eq!(read(&contributor, "mine.txt"), "my edit\n");
+    assert_eq!(read(&contributor, "devonly.txt"), "base devonly\n");
+    assert!(!exists(&contributor, "devnew.txt"));
+    assert_eq!(
+        fs::read_to_string(contributor.join(".patchpouch/baseline.json")).unwrap(),
+        baseline_before
+    );
+}
+
+#[test]
+fn rebase_replace_mode_restores_contributor_edits_on_new_share() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (contributor, share_v2) = rebase_scenario(&tmp);
+
+    let report = patchpouch::rebase::rebase(&rebase_options(
+        &share_v2,
+        &contributor,
+        patchpouch::rebase::RebaseMode::Replace,
+    ))
+    .unwrap();
+
+    assert!(report.baseline_updated);
+    assert_eq!(read(&contributor, "mine.txt"), "my edit\n");
+    assert_eq!(read(&contributor, "both.txt"), "my both\nline2\n");
+    assert_eq!(read(&contributor, "devonly.txt"), "dev updated\n");
+    assert_eq!(read(&contributor, "devnew.txt"), "from dev\n");
+    assert!(!exists(&contributor, "gone.txt"));
+}
+
+#[test]
+fn rebase_rejects_a_share_from_another_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (contributor, _share_v2) = rebase_scenario(&tmp);
+
+    let other = tmp.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    write(&other, "x.txt", "x\n");
+    patchpouch::project::init_project(
+        &other,
+        &patchpouch::project::InitOptions {
+            role: Role::Dev,
+            name: Some("other-project".into()),
+            force: false,
+            store_files: false,
+            scan: ScanOptions::default(),
+        },
+        None,
+    )
+    .unwrap();
+    let foreign = tmp.path().join("foreign.zip");
+    snapshot_zip(&other, &foreign);
+
+    let err = patchpouch::rebase::rebase(&rebase_options(
+        &foreign,
+        &contributor,
+        patchpouch::rebase::RebaseMode::Merge,
+    ))
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("belongs to project"));
+    assert_eq!(read(&contributor, "mine.txt"), "my edit\n");
+}

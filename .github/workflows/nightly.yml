@@ -5,6 +5,11 @@ on:
     # Daily at 03:17 UTC.
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      suffix:
+        description: "Extra tag suffix (for branch test builds, e.g. -rebase1)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -19,7 +24,9 @@ jobs:
       - name: Compute nightly tag
         id: meta
         shell: bash
-        run: echo "tag=nightly-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+        env:
+          SUFFIX: ${{ inputs.suffix }}
+        run: echo "tag=nightly-$(date -u +%Y%m%d)$SUFFIX" >> "$GITHUB_OUTPUT"
 
   nightly:
     name: nightly release

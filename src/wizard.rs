@@ -28,9 +28,11 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let choices = [
             "Send my changes to the developer",
             "Apply a package I received",
+            "Update my copy from a new share file",
             "See what changed in this folder",
             "Prepare a project copy to share",
             "Set up this folder",
+            "Update PatchPouch itself",
             "Undo the last merge",
             "Quit",
         ];
@@ -43,10 +45,12 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let result = match choice {
             0 => pack_wizard(cwd, no_progress),
             1 => merge_wizard(cwd, no_progress),
-            2 => status_wizard(cwd, no_progress),
-            3 => snapshot_wizard(cwd, no_progress),
-            4 => init_wizard(cwd, no_progress),
-            5 => undo_wizard(cwd),
+            2 => rebase_wizard(cwd, no_progress),
+            3 => status_wizard(cwd, no_progress),
+            4 => snapshot_wizard(cwd, no_progress),
+            5 => init_wizard(cwd, no_progress),
+            6 => update_wizard(),
+            7 => undo_wizard(cwd),
             _ => break,
         };
         if let Err(err) = result {
@@ -331,6 +335,63 @@ fn undo_wizard(cwd: &Path) -> Result<()> {
     match crate::merge::undo_last(cwd)? {
         Some(id) => println!("Undone (journal {id})."),
         None => println!("There is nothing to undo."),
+    }
+    Ok(())
+}
+
+fn rebase_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
+    let share = ask_path("Path to the new share zip from the developer", cwd)?;
+    let into = ask_path("Which folder of yours should be updated?", cwd)?;
+    let mode = Select::new()
+        .with_prompt("How should your changes be treated?")
+        .items(&[
+            "Keep my edits and take the developer changes too (recommended)",
+            "Replace my copy with the new share, then restore my edits on top",
+        ])
+        .default(0)
+        .interact()?;
+    let mode = if mode == 0 {
+        crate::rebase::RebaseMode::Merge
+    } else {
+        crate::rebase::RebaseMode::Replace
+    };
+    println!(
+        "Files both sides changed differently will be saved for you to look at, never overwritten."
+    );
+    let report = crate::rebase::rebase(&crate::rebase::RebaseOptions {
+        share,
+        into,
+        mode,
+        no_progress,
+        ..Default::default()
+    })?;
+    if report.aborted {
+        println!("Nothing was changed.");
+    }
+    Ok(())
+}
+
+fn update_wizard() -> Result<()> {
+    let channel = Select::new()
+        .with_prompt("Update to which channel?")
+        .items(&[
+            "Stable (recommended)",
+            "Nightly (newest code, may be buggy)",
+            "Cancel",
+        ])
+        .default(0)
+        .interact()?;
+    let channel = match channel {
+        0 => crate::update::Channel::Stable,
+        1 => crate::update::Channel::Nightly,
+        _ => return Ok(()),
+    };
+    let report = crate::update::run_update(&crate::update::UpdateOptions {
+        channel: Some(channel),
+        check_only: false,
+    })?;
+    if report.installed {
+        println!("Restart PatchPouch to use the new version.");
     }
     Ok(())
 }
