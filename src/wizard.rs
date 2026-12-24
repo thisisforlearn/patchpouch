@@ -28,10 +28,12 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let choices = [
             "Send my changes to the developer",
             "Apply a package I received",
+            "Send a finished package",
             "Update my copy from a new share file",
             "See what changed in this folder",
             "Prepare a project copy to share",
             "Set up this folder",
+            "Set up email / WhatsApp sending",
             "Update PatchPouch itself",
             "Undo the last merge",
             "Quit",
@@ -45,12 +47,14 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let result = match choice {
             0 => pack_wizard(cwd, no_progress),
             1 => merge_wizard(cwd, no_progress),
-            2 => rebase_wizard(cwd, no_progress),
-            3 => status_wizard(cwd, no_progress),
-            4 => snapshot_wizard(cwd, no_progress),
-            5 => init_wizard(cwd, no_progress),
-            6 => update_wizard(),
-            7 => undo_wizard(cwd),
+            2 => send_wizard(cwd),
+            3 => rebase_wizard(cwd, no_progress),
+            4 => status_wizard(cwd, no_progress),
+            5 => snapshot_wizard(cwd, no_progress),
+            6 => init_wizard(cwd, no_progress),
+            7 => connect_wizard(cwd),
+            8 => update_wizard(),
+            9 => undo_wizard(cwd),
             _ => break,
         };
         if let Err(err) = result {
@@ -125,6 +129,23 @@ fn pack_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
     let report = pack::pack(&opts)?;
     println!();
     pack::print_pack_report(&report, opts.warn_above);
+    if let Some(out) = &report.out {
+        if Confirm::new()
+            .with_prompt("Send this package now?")
+            .default(false)
+            .interact()?
+        {
+            crate::send::send_package(
+                &opts.root,
+                &crate::send::SendOptions {
+                    pack: out.clone(),
+                    to: None,
+                    channel: None,
+                    from_name: None,
+                },
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -254,9 +275,30 @@ fn snapshot_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
     {
         return Ok(());
     }
+    let existing = project::load_config(&dir)?;
+    let email_default = existing
+        .as_ref()
+        .and_then(|c| c.contact_email.clone())
+        .unwrap_or_default();
+    let email_in: String = Input::new()
+        .with_prompt("Your email to embed in the share (Enter to skip)")
+        .default(email_default)
+        .allow_empty(true)
+        .interact_text()?;
+    let phone_default = existing
+        .as_ref()
+        .and_then(|c| c.contact_whatsapp.clone())
+        .unwrap_or_default();
+    let phone_in: String = Input::new()
+        .with_prompt("Your WhatsApp number to embed (Enter to skip)")
+        .default(phone_default)
+        .allow_empty(true)
+        .interact_text()?;
     let opts = SnapshotOptions {
         root: dir,
         no_progress,
+        contact_email: (!email_in.trim().is_empty()).then(|| email_in.trim().to_string()),
+        contact_whatsapp: (!phone_in.trim().is_empty()).then(|| phone_in.trim().to_string()),
         ..Default::default()
     };
     let report = pack::snapshot(&opts)?;
@@ -393,5 +435,26 @@ fn update_wizard() -> Result<()> {
     if report.installed {
         println!("Restart PatchPouch to use the new version.");
     }
+    Ok(())
+}
+
+fn send_wizard(cwd: &Path) -> Result<()> {
+    let pack_path = ask_path("Path to the finished package (.zip)", cwd)?;
+    let folder = ask_path("Which project folder holds your saved contacts?", cwd)?;
+    crate::send::send_package(
+        &folder,
+        &crate::send::SendOptions {
+            pack: pack_path,
+            to: None,
+            channel: None,
+            from_name: None,
+        },
+    )?;
+    Ok(())
+}
+
+fn connect_wizard(cwd: &Path) -> Result<()> {
+    let folder = ask_path("Which project folder should remember these details?", cwd)?;
+    crate::send::setup_wizard(&folder)?;
     Ok(())
 }

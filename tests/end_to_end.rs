@@ -889,3 +889,41 @@ fn rebase_rejects_a_share_from_another_project() {
     assert!(format!("{err:#}").contains("belongs to project"));
     assert_eq!(read(&contributor, "mine.txt"), "my edit\n");
 }
+
+#[test]
+fn snapshot_embeds_dev_contacts_in_share_and_config() {
+    use std::io::Read;
+    let tmp = tempfile::tempdir().unwrap();
+    let dev = tmp.path().join("dev");
+    fs::create_dir_all(&dev).unwrap();
+    write(&dev, "a.txt", "hello\n");
+    init(&dev);
+
+    let out = tmp.path().join("share.zip");
+    patchpouch::pack::snapshot(&patchpouch::pack::SnapshotOptions {
+        root: dev.clone(),
+        out: Some(out.clone()),
+        contact_email: Some("dev@example.com".into()),
+        contact_whatsapp: Some("+91 98765-43210".into()),
+        no_progress: true,
+        ..Default::default()
+    })
+    .unwrap();
+
+    // The share carries the contacts inside its config.
+    let mut archive = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+    let mut config_text = String::new();
+    archive
+        .by_name(".patchpouch/config.json")
+        .unwrap()
+        .read_to_string(&mut config_text)
+        .unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config_text).unwrap();
+    assert_eq!(config["contact_email"], "dev@example.com");
+    assert_eq!(config["contact_whatsapp"], "919876543210");
+
+    // And the developer's own config remembers them for next time.
+    let saved = patchpouch::project::load_config(&dev).unwrap().unwrap();
+    assert_eq!(saved.contact_email.as_deref(), Some("dev@example.com"));
+    assert_eq!(saved.contact_whatsapp.as_deref(), Some("919876543210"));
+}

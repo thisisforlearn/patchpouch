@@ -482,6 +482,10 @@ pub struct SnapshotOptions {
     pub scan: ScanOptions,
     pub no_progress: bool,
     pub warn_above: u64,
+    /// Contact details embedded in the share so the contributor can reply
+    /// without typing anything. Also saved into this project's config.
+    pub contact_email: Option<String>,
+    pub contact_whatsapp: Option<String>,
 }
 
 impl Default for SnapshotOptions {
@@ -492,6 +496,8 @@ impl Default for SnapshotOptions {
             scan: ScanOptions::default(),
             no_progress: false,
             warn_above: 100 * 1024 * 1024,
+            contact_email: None,
+            contact_whatsapp: None,
         }
     }
 }
@@ -522,6 +528,14 @@ pub fn snapshot(opts: &SnapshotOptions) -> Result<SnapshotReport> {
     };
     if config.peer_name.is_none() {
         config.peer_name = crate::project::os_username();
+        save_config(&root, &config)?;
+    }
+    if let Some(email) = &opts.contact_email {
+        config.contact_email = Some(crate::send::validate_email(email)?);
+        save_config(&root, &config)?;
+    }
+    if let Some(phone) = &opts.contact_whatsapp {
+        config.contact_whatsapp = Some(crate::send::normalize_phone(phone)?);
         save_config(&root, &config)?;
     }
 

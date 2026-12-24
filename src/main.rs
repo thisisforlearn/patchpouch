@@ -11,6 +11,7 @@ use patchpouch::pack::{self, PackOptions, SnapshotOptions};
 use patchpouch::project::{self, InitOptions};
 use patchpouch::rebase::{self, RebaseMode, RebaseOptions};
 use patchpouch::scan::{ScanOptions, DEFAULT_MAX_FILE_SIZE};
+use patchpouch::send::{self, SendChannel, SendOptions};
 use patchpouch::store::Store;
 use patchpouch::update::{self, Channel, UpdateOptions};
 use patchpouch::util::human_bytes;
@@ -92,6 +93,12 @@ enum Commands {
         /// Skip files larger than this (for example 100M)
         #[arg(long, value_parser = parse_size)]
         max_file_size: Option<u64>,
+        /// Your email, embedded in the share so they can reply easily
+        #[arg(long)]
+        email: Option<String>,
+        /// Your WhatsApp number with country code, embedded in the share
+        #[arg(long)]
+        whatsapp: Option<String>,
     },
     /// Check a package without changing anything
     Check {
@@ -181,6 +188,28 @@ enum Commands {
         /// Allow a share from a different project id
         #[arg(long)]
         force: bool,
+    },
+    /// Send a finished package by email or WhatsApp
+    Send {
+        /// The package (.zip) to send
+        package: PathBuf,
+        /// Project folder holding the saved contacts (default: current folder)
+        #[arg(long = "in", default_value = ".")]
+        folder: PathBuf,
+        /// Send to this address or number instead of the saved contact
+        #[arg(long)]
+        to: Option<String>,
+        /// Send by email
+        #[arg(long, conflicts_with = "whatsapp")]
+        email: bool,
+        /// Send by WhatsApp
+        #[arg(long)]
+        whatsapp: bool,
+    },
+    /// Set up sending: contacts and optional direct email
+    Connect {
+        #[arg(default_value = ".")]
+        path: PathBuf,
     },
 }
 
@@ -377,6 +406,8 @@ fn run(cli: Cli) -> Result<i32> {
             path,
             out,
             max_file_size,
+            email: contact_email,
+            whatsapp: contact_whatsapp,
         } => {
             let opts = SnapshotOptions {
                 root: path,
@@ -386,6 +417,8 @@ fn run(cli: Cli) -> Result<i32> {
                     ..scan_default
                 },
                 no_progress,
+                contact_email,
+                contact_whatsapp,
                 ..Default::default()
             };
             let report = pack::snapshot(&opts)?;
@@ -593,6 +626,35 @@ fn run(cli: Cli) -> Result<i32> {
             } else {
                 Ok(0)
             }
+        }
+        Commands::Send {
+            package,
+            folder,
+            to,
+            email,
+            whatsapp,
+        } => {
+            let channel = if whatsapp {
+                Some(SendChannel::WhatsApp)
+            } else if email {
+                Some(SendChannel::Email)
+            } else {
+                None
+            };
+            send::send_package(
+                &folder,
+                &SendOptions {
+                    pack: package,
+                    to,
+                    channel,
+                    from_name: None,
+                },
+            )?;
+            Ok(0)
+        }
+        Commands::Connect { path } => {
+            send::setup_wizard(&path)?;
+            Ok(0)
         }
     }
 }
