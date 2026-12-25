@@ -24,6 +24,13 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmtpSettings {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub schema: u32,
     pub project_id: String,
@@ -34,6 +41,17 @@ pub struct Config {
     pub peer_name: Option<String>,
     pub role: Role,
     pub created_at: DateTime<Utc>,
+    /// Where packages for this project should be sent (the developer's
+    /// address rides inside share files created here). Digits-only
+    /// international format for WhatsApp, e.g. `919876543210`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_whatsapp: Option<String>,
+    /// Direct-send SMTP settings. The password never lives here; it is
+    /// kept in the OS keyring under this username.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp: Option<SmtpSettings>,
 }
 
 impl Config {
@@ -46,6 +64,9 @@ impl Config {
             peer_name: None,
             role,
             created_at: Utc::now(),
+            contact_email: None,
+            contact_whatsapp: None,
+            smtp: None,
         }
     }
 }

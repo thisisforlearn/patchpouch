@@ -9,8 +9,11 @@ use patchpouch::merge::{self, ConflictMode, MergeOptions};
 use patchpouch::model::Role;
 use patchpouch::pack::{self, PackOptions, SnapshotOptions};
 use patchpouch::project::{self, InitOptions};
+use patchpouch::rebase::{self, RebaseMode, RebaseOptions};
 use patchpouch::scan::{ScanOptions, DEFAULT_MAX_FILE_SIZE};
+use patchpouch::send::{self, SendChannel, SendOptions};
 use patchpouch::store::Store;
+use patchpouch::update::{self, Channel, UpdateOptions};
 use patchpouch::util::human_bytes;
 use patchpouch::wizard;
 
@@ -90,6 +93,12 @@ enum Commands {
         /// Skip files larger than this (for example 100M)
         #[arg(long, value_parser = parse_size)]
         max_file_size: Option<u64>,
+        /// Your email, embedded in the share so they can reply easily
+        #[arg(long)]
+        email: Option<String>,
+        /// Your WhatsApp number with country code, embedded in the share
+        #[arg(long)]
+        whatsapp: Option<String>,
     },
     /// Check a package without changing anything
     Check {
@@ -143,6 +152,64 @@ enum Commands {
         /// Only remove blobs older than this many days
         #[arg(long, default_value_t = 180)]
         days: u64,
+    },
+    /// Update PatchPouch itself to the newest stable or nightly release
+    Update {
+        /// Update to the newest stable release
+        #[arg(long, conflicts_with = "nightly")]
+        stable: bool,
+        /// Update to the newest nightly release
+        #[arg(long)]
+        nightly: bool,
+        /// Only report what is available; do not install it
+        #[arg(long)]
+        check: bool,
+    },
+    /// Bring this already-edited copy up to date from a new share zip
+    Rebase {
+        /// The new share zip from the developer
+        share: PathBuf,
+        /// Folder to update (default: current folder)
+        #[arg(long, default_value = ".")]
+        into: PathBuf,
+        /// merge: keep my edits and take dev changes too (default)
+        /// replace: start from the new share, then restore my edits on top
+        #[arg(long, value_parser = ["merge", "replace"], default_value = "merge")]
+        mode: String,
+        /// What to do on conflicts: abort, skip or review (default: review)
+        #[arg(long, default_value = "review")]
+        on_conflict: ConflictMode,
+        /// Apply without asking
+        #[arg(long)]
+        yes: bool,
+        /// Only show what would happen
+        #[arg(long)]
+        dry_run: bool,
+        /// Allow a share from a different project id
+        #[arg(long)]
+        force: bool,
+    },
+    /// Send a finished package by email or WhatsApp
+    Send {
+        /// The package (.zip) to send
+        package: PathBuf,
+        /// Project folder holding the saved contacts (default: current folder)
+        #[arg(long = "in", default_value = ".")]
+        folder: PathBuf,
+        /// Send to this address or number instead of the saved contact
+        #[arg(long)]
+        to: Option<String>,
+        /// Send by email
+        #[arg(long, conflicts_with = "whatsapp")]
+        email: bool,
+        /// Send by WhatsApp
+        #[arg(long)]
+        whatsapp: bool,
+    },
+    /// Set up sending: contacts and optional direct email
+    Connect {
+        #[arg(default_value = ".")]
+        path: PathBuf,
     },
 }
 
@@ -339,6 +406,8 @@ fn run(cli: Cli) -> Result<i32> {
             path,
             out,
             max_file_size,
+            email: contact_email,
+            whatsapp: contact_whatsapp,
         } => {
             let opts = SnapshotOptions {
                 root: path,
@@ -348,6 +417,8 @@ fn run(cli: Cli) -> Result<i32> {
                     ..scan_default
                 },
                 no_progress,
+                contact_email,
+                contact_whatsapp,
                 ..Default::default()
             };
             let report = pack::snapshot(&opts)?;
@@ -501,6 +572,88 @@ fn run(cli: Cli) -> Result<i32> {
             );
             let (journals, backups) = project::prune_history(&root, days, 5)?;
             println!("Removed {journals} old journal(s) and {backups} backup folder(s).");
+            Ok(0)
+        }
+        Commands::Update {
+            stable,
+            nightly,
+            check,
+        } => {
+            let channel = if nightly {
+                Some(Channel::Nightly)
+            } else if stable {
+                Some(Channel::Stable)
+            } else {
+                None
+            };
+            let report = update::run_update(&UpdateOptions {
+                channel,
+                check_only: check,
+            })?;
+            if check && !report.already_current {
+                println!(
+                    "Update available: {} ({} channel). Run 'patchpouch update --{}' to install it.",
+                    report.tag,
+                    report.channel.label(),
+                    report.channel.label()
+                );
+            }
+            Ok(0)
+        }
+        Commands::Rebase {
+            share,
+            into,
+            mode,
+            on_conflict,
+            yes,
+            dry_run,
+            force,
+        } => {
+            let mode = mode.parse::<RebaseMode>().map_err(anyhow::Error::msg)?;
+            let report = rebase::rebase(&RebaseOptions {
+                share,
+                into,
+                mode,
+                on_conflict,
+                yes,
+                dry_run,
+                force,
+                no_progress,
+                ..Default::default()
+            })?;
+            if report.aborted {
+                Ok(2)
+            } else {
+                Ok(0)
+            }
+        }
+        Commands::Send {
+            package,
+            folder,
+            to,
+            email,
+            whatsapp,
+        } => {
+            let channel = if whatsapp {
+                Some(SendChannel::WhatsApp)
+            } else if email {
+                Some(SendChannel::Email)
+            } else {
+                None
+            };
+            send::send_package(
+                &folder,
+                &SendOptions {
+                    pack: package,
+                    to,
+                    channel,
+                    from_name: None,
+                },
+            )?;
+            Ok(0)
+        }
+        Commands::Connect { path } => {
+            send::setup_wizard(&path)?;
             Ok(0)
         }
     }

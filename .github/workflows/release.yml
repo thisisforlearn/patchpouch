@@ -115,6 +115,8 @@ jobs:
         run: rustup target add "${{ matrix.target }}"
       - name: Build optimized binary
         shell: bash
+        env:
+          PATCHPOUCH_RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: cargo build --release --locked --target "${{ matrix.target }}"
       - name: Package and upload
         shell: bash

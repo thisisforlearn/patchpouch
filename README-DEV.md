@@ -73,8 +73,8 @@ irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/ins
 curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh
 ```
 
-**Nightly builds** (newest code, may be buggy) — a fresh nightly is published
-every day:
+**Nightly builds** (newest code, may be buggy) — a new nightly is published
+whenever the code changes (checked daily, skipped when nothing changed):
 
 ```powershell
 # Windows
@@ -168,6 +168,10 @@ patchpouch undo my-project
 | `info <pkg>` | Show what a package contains, without applying |
 | `undo <dir>` | Undo the last merge |
 | `gc <dir>` | Remove old unreferenced stored versions |
+| `update [--stable\|--nightly] [--check]` | Update PatchPouch itself (experimental, nightly branch) |
+| `rebase <share.zip> [--mode merge\|replace] [--into <dir>]` | Bring an edited copy up to date from a new share (experimental) |
+| `send <pkg.zip> [--email\|--whatsapp] [--to <addr>]` | Send a finished package by email or WhatsApp (experimental) |
+| `connect` | Set up sending: contacts and optional direct email (experimental) |
 
 Useful flags:
 
@@ -187,6 +191,61 @@ patchpouch merge pkg.zip --into . --max-file-size 100M --max-total-size 256M
 interpreted. On Windows, `.cmd`/`.bat` tools need a shell, for example
 `--test "cmd /C npm test"`. If the command exits non-zero, every change is
 rolled back.
+
+### Updating PatchPouch itself (experimental)
+
+```bash
+patchpouch update --check     # ask which channel, then only report
+patchpouch update --stable    # newest stable release from GitHub
+patchpouch update --nightly   # newest nightly release from GitHub
+```
+
+With no flag it asks which channel (interactive terminals only). The download
+uses `curl` (bundled with Windows 11, macOS and most Linux), is verified
+against the release `SHA256SUMS`, the new binary must answer `--version`
+before it may replace the current one, and a release with no checksums file
+is refused.
+
+### Rebasing onto a new share (experimental)
+
+For a contributor who already edited their copy when the developer sends a
+new share zip:
+
+```bash
+patchpouch rebase new-share.zip --into .
+patchpouch rebase new-share.zip --into . --mode replace
+patchpouch rebase new-share.zip --dry-run
+```
+
+The developer's changes since your starting baseline are applied on top of
+your current files (files only you changed stay yours; files both sides
+changed become conflicts with review copies). `--mode replace` starts from
+the new share and then puts your edits back on top. Either way your baseline
+is switched to the new share afterwards (the old baseline is backed up under
+`.patchpouch/backups/`), so your next `pack` diffs against the new starting
+point. Undo works through the normal merge journals (in replace mode, undo
+twice to fully revert).
+
+### Sending by email or WhatsApp (experimental)
+
+```bash
+patchpouch connect                        # guided setup, once per project
+patchpouch send my-changes.patchpouch.zip # asks email or WhatsApp when both are saved
+patchpouch send pkg.zip --whatsapp --to 919876543210
+patchpouch snapshot . --email dev@example.com --whatsapp 919876543210
+```
+
+`connect` saves an email address and WhatsApp number in the project config.
+When a developer snapshots with `--email`/`--whatsapp` (or after running
+`connect`), those contacts ride inside the share file, so the contributor
+never types an address. Sending offers two email paths: direct SMTP
+(lavailable via `connect`, app password stored in the OS keyring, tested
+before saving) or the person's own mail app opened with a prefilled draft
+via `mailto:`, where they attach the zip themselves. WhatsApp opens a
+`wa.me` link with the message ready, and the person attaches the zip there.
+Both manual paths exist because no mail app or website can attach a file
+automatically. Receiving is out of scope for now: download the reply zip and
+use the normal `merge`/`rebase` commands.
 
 Exit codes: `0` success, `1` error, `2` merge aborted because of conflicts
 (`check` and `merge`).

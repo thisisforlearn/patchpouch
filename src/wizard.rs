@@ -28,9 +28,13 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let choices = [
             "Send my changes to the developer",
             "Apply a package I received",
+            "Send a finished package",
+            "Update my copy from a new share file",
             "See what changed in this folder",
             "Prepare a project copy to share",
             "Set up this folder",
+            "Set up email / WhatsApp sending",
+            "Update PatchPouch itself",
             "Undo the last merge",
             "Quit",
         ];
@@ -43,10 +47,14 @@ pub fn run(cwd: &Path, no_progress: bool) -> Result<()> {
         let result = match choice {
             0 => pack_wizard(cwd, no_progress),
             1 => merge_wizard(cwd, no_progress),
-            2 => status_wizard(cwd, no_progress),
-            3 => snapshot_wizard(cwd, no_progress),
-            4 => init_wizard(cwd, no_progress),
-            5 => undo_wizard(cwd),
+            2 => send_wizard(cwd),
+            3 => rebase_wizard(cwd, no_progress),
+            4 => status_wizard(cwd, no_progress),
+            5 => snapshot_wizard(cwd, no_progress),
+            6 => init_wizard(cwd, no_progress),
+            7 => connect_wizard(cwd),
+            8 => update_wizard(),
+            9 => undo_wizard(cwd),
             _ => break,
         };
         if let Err(err) = result {
@@ -121,6 +129,23 @@ fn pack_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
     let report = pack::pack(&opts)?;
     println!();
     pack::print_pack_report(&report, opts.warn_above);
+    if let Some(out) = &report.out {
+        if Confirm::new()
+            .with_prompt("Send this package now?")
+            .default(false)
+            .interact()?
+        {
+            crate::send::send_package(
+                &opts.root,
+                &crate::send::SendOptions {
+                    pack: out.clone(),
+                    to: None,
+                    channel: None,
+                    from_name: None,
+                },
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -250,9 +275,30 @@ fn snapshot_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
     {
         return Ok(());
     }
+    let existing = project::load_config(&dir)?;
+    let email_default = existing
+        .as_ref()
+        .and_then(|c| c.contact_email.clone())
+        .unwrap_or_default();
+    let email_in: String = Input::new()
+        .with_prompt("Your email to embed in the share (Enter to skip)")
+        .default(email_default)
+        .allow_empty(true)
+        .interact_text()?;
+    let phone_default = existing
+        .as_ref()
+        .and_then(|c| c.contact_whatsapp.clone())
+        .unwrap_or_default();
+    let phone_in: String = Input::new()
+        .with_prompt("Your WhatsApp number to embed (Enter to skip)")
+        .default(phone_default)
+        .allow_empty(true)
+        .interact_text()?;
     let opts = SnapshotOptions {
         root: dir,
         no_progress,
+        contact_email: (!email_in.trim().is_empty()).then(|| email_in.trim().to_string()),
+        contact_whatsapp: (!phone_in.trim().is_empty()).then(|| phone_in.trim().to_string()),
         ..Default::default()
     };
     let report = pack::snapshot(&opts)?;
@@ -332,5 +378,83 @@ fn undo_wizard(cwd: &Path) -> Result<()> {
         Some(id) => println!("Undone (journal {id})."),
         None => println!("There is nothing to undo."),
     }
+    Ok(())
+}
+
+fn rebase_wizard(cwd: &Path, no_progress: bool) -> Result<()> {
+    let share = ask_path("Path to the new share zip from the developer", cwd)?;
+    let into = ask_path("Which folder of yours should be updated?", cwd)?;
+    let mode = Select::new()
+        .with_prompt("How should your changes be treated?")
+        .items(&[
+            "Keep my edits and take the developer changes too (recommended)",
+            "Replace my copy with the new share, then restore my edits on top",
+        ])
+        .default(0)
+        .interact()?;
+    let mode = if mode == 0 {
+        crate::rebase::RebaseMode::Merge
+    } else {
+        crate::rebase::RebaseMode::Replace
+    };
+    println!(
+        "Files both sides changed differently will be saved for you to look at, never overwritten."
+    );
+    let report = crate::rebase::rebase(&crate::rebase::RebaseOptions {
+        share,
+        into,
+        mode,
+        no_progress,
+        ..Default::default()
+    })?;
+    if report.aborted {
+        println!("Nothing was changed.");
+    }
+    Ok(())
+}
+
+fn update_wizard() -> Result<()> {
+    let channel = Select::new()
+        .with_prompt("Update to which channel?")
+        .items(&[
+            "Stable (recommended)",
+            "Nightly (newest code, may be buggy)",
+            "Cancel",
+        ])
+        .default(0)
+        .interact()?;
+    let channel = match channel {
+        0 => crate::update::Channel::Stable,
+        1 => crate::update::Channel::Nightly,
+        _ => return Ok(()),
+    };
+    let report = crate::update::run_update(&crate::update::UpdateOptions {
+        channel: Some(channel),
+        check_only: false,
+    })?;
+    if report.installed {
+        println!("Restart PatchPouch to use the new version.");
+    }
+    Ok(())
+}
+
+fn send_wizard(cwd: &Path) -> Result<()> {
+    let pack_path = ask_path("Path to the finished package (.zip)", cwd)?;
+    let folder = ask_path("Which project folder holds your saved contacts?", cwd)?;
+    crate::send::send_package(
+        &folder,
+        &crate::send::SendOptions {
+            pack: pack_path,
+            to: None,
+            channel: None,
+            from_name: None,
+        },
+    )?;
+    Ok(())
+}
+
+fn connect_wizard(cwd: &Path) -> Result<()> {
+    let folder = ask_path("Which project folder should remember these details?", cwd)?;
+    crate::send::setup_wizard(&folder)?;
     Ok(())
 }

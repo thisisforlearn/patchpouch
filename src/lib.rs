@@ -8,8 +8,11 @@ pub mod merge;
 pub mod model;
 pub mod pack;
 pub mod project;
+pub mod rebase;
 pub mod scan;
+pub mod send;
 pub mod store;
+pub mod update;
 pub mod util;
 pub mod wizard;
 
