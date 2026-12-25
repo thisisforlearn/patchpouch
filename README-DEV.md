@@ -73,8 +73,8 @@ irm https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/ins
 curl -fsSL https://raw.githubusercontent.com/thisisforlearn/patchpouch/main/scripts/install.sh | sh
 ```
 
-**Nightly builds** (newest code, may be buggy) — a fresh nightly is published
-every day:
+**Nightly builds** (newest code, may be buggy) — a new nightly is published
+whenever the code changes (checked daily, skipped when nothing changed):
 
 ```powershell
 # Windows

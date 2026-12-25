@@ -7,15 +7,16 @@
 //! allowed to replace the current one.
 
 use std::fs::File;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use dialoguer::Select;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
-use crate::util::{atomic_copy, hash_path, set_mode, timestamp_compact};
+use crate::util::{atomic_copy, set_mode};
 
 pub const GITHUB_REPO: &str = "thisisforlearn/patchpouch";
 const API_BASE: &str = "https://api.github.com/repos/thisisforlearn/patchpouch";
@@ -107,6 +108,25 @@ pub fn pick_asset<'a>(release: &'a Release, os: &str, arch: &str) -> Result<&'a 
         .iter()
         .find(|a| a.name.starts_with("patchpouch-") && a.name.ends_with(&wanted))
         .with_context(|| format!("release {} has no binary for {os}-{arch}", release.tag_name))
+}
+
+/// SHA-256 of a file as lowercase hex. Release checksums are SHA-256, unlike
+/// PatchPouch's internal BLAKE3 content hashes in `util`.
+fn sha256_path(path: &Path) -> Result<String> {
+    let mut file =
+        File::open(path).with_context(|| format!("could not open {}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .with_context(|| format!("could not read {}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// Find the expected hash for `filename` in a SHA256SUMS file body.
@@ -267,7 +287,10 @@ fn swap_binary(new_exe: &Path, current: &Path) -> Result<()> {
             }
         }
         if backup.exists() {
-            backup = current.with_file_name(format!("{file_name}.old-{}", timestamp_compact()));
+            backup = current.with_file_name(format!(
+                "{file_name}.old-{}",
+                crate::util::timestamp_compact()
+            ));
         }
         std::fs::rename(current, &backup)
             .context("could not move the current binary aside for replacement")?;
@@ -349,7 +372,7 @@ pub fn run_update(opts: &UpdateOptions) -> Result<UpdateReport> {
     let sums_text = fetch_text(&sums.browser_download_url)?;
     let expected = parse_checksums(&sums_text, &asset.name)
         .with_context(|| format!("SHA256SUMS has no entry for {}", asset.name))?;
-    let actual = hash_path(&archive_path)?;
+    let actual = sha256_path(&archive_path)?;
     if actual != expected {
         bail!(
             "checksum mismatch for {}: expected {expected}, got {actual}",
@@ -425,6 +448,18 @@ mod tests {
             Some("def456")
         );
         assert_eq!(parse_checksums(text, "missing.zip"), None);
+    }
+
+    #[test]
+    fn sha256_of_known_bytes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("data.bin");
+        std::fs::write(&path, b"abc")?;
+        assert_eq!(
+            sha256_path(&path)?,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        Ok(())
     }
 
     #[test]

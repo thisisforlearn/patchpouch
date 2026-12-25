@@ -20,16 +20,36 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      skip: ${{ steps.meta.outputs.skip }}
     steps:
-      - name: Compute nightly tag
+      - name: Compute nightly tag (skip scheduled runs when code is unchanged)
         id: meta
         shell: bash
         env:
           SUFFIX: ${{ inputs.suffix }}
-        run: echo "tag=nightly-$(date -u +%Y%m%d)$SUFFIX" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="nightly-$(date -u +%Y%m%d)$SUFFIX"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -z "$SUFFIX" ]; then
+            LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select(.prerelease and (.tag_name | test("^nightly-[0-9]{8}$")))][0].tag_name // ""' 2>/dev/null || true)
+            if [ -n "$LATEST" ] && [ "$LATEST" != "null" ]; then
+              SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$LATEST" --jq .object.sha 2>/dev/null || true)
+              TYPE=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$LATEST" --jq .object.type 2>/dev/null || true)
+              if [ "$TYPE" = "tag" ] && [ -n "$SHA" ]; then
+                SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$SHA" --jq .object.sha 2>/dev/null || true)
+              fi
+              if [ -n "$SHA" ] && [ "$SHA" = "$GITHUB_SHA" ]; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "::notice::No code changed since $LATEST (same commit $GITHUB_SHA); skipping nightly build."
+              fi
+            fi
+          fi
 
   nightly:
     name: nightly release
+    if: needs.meta.outputs.skip != 'true'
     needs: meta
     uses: ./.github/workflows/release.yml
     with:
